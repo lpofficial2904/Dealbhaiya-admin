@@ -98,6 +98,7 @@ export default function PropertyForm({ onSuccess, existing }) {
     const {
       publicContactName,
       publicPhone,
+      publicWhatsApp,
       publicEmail,
       developer,
       possession,
@@ -116,6 +117,7 @@ export default function PropertyForm({ onSuccess, existing }) {
     values.listingContact = {
       name: publicContactName,
       phone: publicPhone,
+      whatsapp: publicWhatsApp,
       email: publicEmail,
     };
     values.purpose = purpose;
@@ -554,13 +556,27 @@ focus-visible:[outline-offset:4px]`,
               />
             </label>
             <label>
-              Public phone (optional)
+              Contact number (Call)
               <input
                 type="tel"
                 name="publicPhone"
+                required={!existing}
                 maxLength={30}
                 defaultValue={existing?.listingContact?.phone || ""}
               />
+            </label>
+            <label>
+              WhatsApp number (optional)
+              <input
+                type="tel"
+                name="publicWhatsApp"
+                maxLength={30}
+                placeholder="+91 98765 43210"
+                defaultValue={existing?.listingContact?.whatsapp || ""}
+              />
+              <span className="mt-1 block text-xs text-slate-500">
+                Leave blank to use the contact number for WhatsApp.
+              </span>
             </label>
             <label>
               Public email (optional)

@@ -185,6 +185,11 @@ test("admin property and CMS APIs work without the public frontend process", asy
     authenticated: true,
     body: {
       title: "Independent Jaipur Home",
+      listingContact: {
+        name: "Jaipur Sales Office",
+        phone: "+91 90000 00001",
+        whatsapp: "+91 90000 00002",
+      },
       type: "Apartment",
       purpose: "buy",
       price: 6500000,
@@ -206,6 +211,12 @@ test("admin property and CMS APIs work without the public frontend process", asy
   });
   assert.equal(created.status, 201);
   const property = (await created.json()).property;
+  assert.equal(property.listingContact.whatsapp, "+91 90000 00002");
+  const publicProperty = await (
+    await request(`/api/properties/${property.id}`)
+  ).json();
+  assert.equal(publicProperty.property.listedBy.phone, "+91 90000 00001");
+  assert.equal(publicProperty.property.listedBy.whatsapp, "+91 90000 00002");
   const content = await (
     await request("/api/admin/site", { authenticated: true })
   ).json();
