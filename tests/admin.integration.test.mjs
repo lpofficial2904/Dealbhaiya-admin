@@ -55,7 +55,7 @@ async function ready(url) {
 
 async function request(
   route,
-  { method = "GET", body, authenticated = false } = {},
+  { method = "GET", body, authenticated = false, headers = {} } = {},
 ) {
   return fetch(origin + route, {
     method,
@@ -64,6 +64,7 @@ async function request(
       ...(body ? { "Content-Type": "application/json" } : {}),
       ...(authenticated ? { Cookie: cookie } : {}),
       Origin: origin,
+      ...headers,
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
@@ -139,6 +140,8 @@ test("independent admin root redirects to its own dashboard", async () => {
     "/admin/social-links",
     "/admin/properties",
     "/admin/users",
+    "/admin/enquiries",
+    "/admin/media",
   ]) {
     const page = await request(route);
     assert.equal(page.status, 200, logs);
@@ -146,6 +149,11 @@ test("independent admin root redirects to its own dashboard", async () => {
     assert.match(html, /name="robots" content="noindex, nofollow"/);
     assert.ok(html.includes("/_next/static/"));
     assert.ok(html.includes("public-website.example"));
+    assert.equal(
+      (await request(route, { headers: { "Cache-Control": "no-cache" } }))
+        .status,
+      200,
+    );
   }
 });
 

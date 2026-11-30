@@ -22,7 +22,7 @@ From admin:
     npm.cmd install
     npm.cmd run dev
 
-Open http://localhost:5174. The root redirects to /admin. The Express API must run separately in backend, normally on port 5003. The public frontend does not need to be running to manage content.
+Open http://localhost:5174. The root redirects to /admin. API_ORIGIN defaults to https://api.dealbhaiya.com. A local backend is optional; set API_ORIGIN=http://127.0.0.1:5003 to use one. The public frontend does not need to be running to manage content.
 
     npm.cmd run build
     npm.cmd start
@@ -55,3 +55,11 @@ Pages, layouts, components and context providers use .js files, including JSX ma
 All admin styling uses Tailwind CSS 4 utility classes in its JavaScript components. styles/tailwind.css contains only Tailwind configuration and brand tokens. lib/cn.js merges conditional utilities without keeping separate component CSS files.
 
 Dashboard sections share `app/admin/page.js` through a rewrite in `next.config.mjs`. API and uploaded-file requests pass through `proxy.js`; no catch-all API/upload route folders are needed.
+
+## Live API and direct page refresh
+
+The Admin application stays at its configured local or deployed origin; only the backend is live at https://api.dealbhaiya.com. Configure API_ORIGIN in .env and restart Admin after changing it.
+
+Run this project with npm run build and npm start on a Next.js-capable Node host. Forward all /admin and /admin/* requests to this app (port 5174), not a static directory. next.config.mjs maps dashboard section URLs to the shared Admin page, so direct opens and refreshes work.
+
+Backend ADMIN_URL/ADMIN_CORS_ORIGINS must contain the actual Admin origins. Website origins belong in FRONTEND_URL/CORS_ORIGINS. Credentialed CORS uses explicit origins and supports OPTIONS preflight. Do not use a wildcard for authenticated requests.
