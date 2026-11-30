@@ -1,0 +1,826 @@
+import { cn } from "../lib/cn";
+import { useState } from "react";
+import { api } from "../lib/api";
+import { getDevicePosition } from "../lib/location";
+import Icon from "./Icon";
+import AmenityPhotosEditor from "./AmenityPhotosEditor";
+import FloorPlanEditor from "./FloorPlanEditor";
+import PropertyFeaturesEditor from "./PropertyFeaturesEditor";
+import useAdmin from "../hooks/useAdmin";
+import PropertyPageEditor from "./PropertyPageEditor";
+
+const maxGalleryPhotos = 8;
+
+export default function PropertyForm({ onSuccess, existing }) {
+  const { site } = useAdmin();
+  const [pageContent, setPageContent] = useState(existing?.pageContent || {});
+  const propertyTypes = [
+    ...new Set([
+      ...site.catalogs.propertyTypes,
+      ...(existing?.type ? [existing.type] : []),
+    ]),
+  ];
+  const [features, setFeatures] = useState({
+    topFacilities: existing?.topFacilities || [],
+    locationAdvantages: existing?.locationAdvantages || [],
+  });
+  const [pinLatitude, setPinLatitude] = useState(
+    existing?.coordinates?.latitude ?? "",
+  );
+  const [pinLongitude, setPinLongitude] = useState(
+    existing?.coordinates?.longitude ?? "",
+  );
+  const [pinLoading, setPinLoading] = useState(false);
+  async function locateProperty() {
+    if (!window.isSecureContext) {
+      setError("Open HTTPS or localhost to add a map location.");
+      return;
+    }
+    setPinLoading(true);
+    setError("");
+    try {
+      const position = await getDevicePosition();
+      setPinLatitude(position.latitude);
+      setPinLongitude(position.longitude);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPinLoading(false);
+    }
+  }
+
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [purpose, setPurpose] = useState(existing?.purpose || "buy"),
+    [image, setImage] = useState(existing?.image || ""),
+    [galleryImages, setGalleryImages] = useState(existing?.galleryImages || []),
+    [floorPlans, setFloorPlans] = useState(existing?.floorPlans || []),
+    [amenityPhotos, setAmenityPhotos] = useState(existing?.amenityPhotos || []),
+    [uploadTarget, setUploadTarget] = useState(null);
+  const [brochureUrl, setBrochureUrl] = useState(existing?.brochureUrl || "");
+  const [brochureName, setBrochureName] = useState(
+    existing?.brochureUrl ? "Saved property brochure.pdf" : "",
+  );
+  async function uploadBrochure(event) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") {
+      setError("Choose a PDF file for the property brochure.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError("PDF brochures must be 10 MB or smaller.");
+      return;
+    }
+    setUploadTarget("brochure");
+    setError("");
+    try {
+      const data = await api("/admin/brochures", {
+        method: "POST",
+        body: file,
+        headers: { "Content-Type": "application/pdf" },
+      });
+      setBrochureUrl(data.url);
+      setBrochureName(file.name);
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setUploadTarget(null);
+    }
+  }
+  const uploading = uploadTarget !== null;
+  async function submit(e) {
+    e.preventDefault();
+    if (busy || uploading || pinLoading) return;
+    setError("");
+    setBusy(true);
+    const {
+      publicContactName,
+      publicPhone,
+      publicEmail,
+      developer,
+      possession,
+      reraNumber,
+      society,
+      units,
+      ...values
+    } = Object.fromEntries(new FormData(e.currentTarget));
+    values.projectDetails = {
+      developer,
+      possession,
+      reraNumber,
+      units,
+      society,
+    };
+    values.listingContact = {
+      name: publicContactName,
+      phone: publicPhone,
+      email: publicEmail,
+    };
+    values.purpose = purpose;
+    values.pageContent = {
+      ...pageContent,
+      highlights: pageContent.highlights
+        ?.map((item) => item.trim())
+        .filter(Boolean),
+    };
+    values.brochureUrl = brochureUrl;
+    values.image = image;
+    values.galleryImages = galleryImages;
+    values.amenityPhotos = amenityPhotos.map(({ name, image }) => ({
+      name: name.trim(),
+      image: image.trim(),
+    }));
+    values.floorPlans = floorPlans.map((plan) => ({
+      name: plan.name.trim(),
+      image: plan.image?.trim() || "",
+      area: plan.area === "" || plan.area == null ? null : Number(plan.area),
+      price:
+        plan.price === "" || plan.price == null ? null : Number(plan.price),
+      maxPrice: plan.maxPrice,
+      dimensions: plan.dimensions,
+    }));
+    values.topFacilities = features.topFacilities;
+    values.locationAdvantages = features.locationAdvantages.map((item) => ({
+      ...item,
+      distanceKm: Number(item.distanceKm),
+    }));
+    values.amenities = values.amenities
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+    try {
+      const { property } = await api(
+        existing ? `/admin/properties/${existing.id}` : "/admin/properties",
+        { method: existing ? "PUT" : "POST", body: JSON.stringify(values) },
+      );
+      onSuccess(property);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function upload(e, target, itemIndex) {
+    const files = Array.from(e.currentTarget.files || []);
+    e.currentTarget.value = "";
+    if (!files.length) return;
+    if (
+      target === "gallery" &&
+      galleryImages.length + files.length > maxGalleryPhotos
+    ) {
+      setError(`Add up to ${maxGalleryPhotos} gallery photos.`);
+      return;
+    }
+    if (files.some((file) => file.size > 5 * 1024 * 1024)) {
+      setError("Each photo must be 5 MB or smaller.");
+      return;
+    }
+    setUploadTarget(
+      itemIndex === undefined ? target : `${target}-${itemIndex}`,
+    );
+    setError("");
+    try {
+      for (const file of files) {
+        const { url } = await api("/admin/uploads", {
+          method: "POST",
+          body: file,
+          headers: { "Content-Type": "application/octet-stream" },
+        });
+        if (target === "gallery")
+          setGalleryImages((photos) => [...photos, url]);
+        else if (target === "plan")
+          setFloorPlans((plans) =>
+            plans.map((plan, index) =>
+              index === itemIndex ? { ...plan, image: url } : plan,
+            ),
+          );
+        else if (target === "amenity")
+          setAmenityPhotos((photos) =>
+            photos.map((photo, index) =>
+              index === itemIndex ? { ...photo, image: url } : photo,
+            ),
+          );
+        else setImage(url);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUploadTarget(null);
+    }
+  }
+  return (
+    <>
+      <p className={"m-0 leading-[1.7] muted text-muted text-[13px]"}>
+        Give your space a great introduction. Add the property basics, then
+        select facilities and nearby places. Map location, facilities, location
+        advantages and amenities are optional.
+      </p>
+      <form
+        onSubmit={submit}
+        className={`stack-form flex flex-col gap-[17px] mt-[22px] max-[721px]:gap-[15px] [&_label]:flex [&_label]:flex-col
+[&_label]:gap-[7px] [&_label]:text-[0.875rem] [&_label]:font-[650]
+[&_input:not([type='checkbox']):not([type='range'])]:border
+[&_input:not([type='checkbox']):not([type='range'])]:border-solid
+[&_input:not([type='checkbox']):not([type='range'])]:border-[#d8e2ef]
+[&_input:not([type='checkbox']):not([type='range'])]:rounded-[7px]
+[&_input:not([type='checkbox']):not([type='range'])]:py-[11px]
+[&_input:not([type='checkbox']):not([type='range'])]:px-3
+[&_input:not([type='checkbox']):not([type='range'])]:bg-[#fcfdff]
+[&_input:not([type='checkbox']):not([type='range'])]:bg-none
+[&_input:not([type='checkbox']):not([type='range'])]:min-w-0
+[&_input:not([type='checkbox']):not([type='range'])]:text-[#1b3558]
+[&_input:not([type='checkbox']):not([type='range'])]:text-[0.875rem]
+[&_input:not([type='checkbox']):not([type='range'])]:w-full
+max-[721px]:[&_input:not([type='checkbox']):not([type='range'])]:text-[16px] [&_select]:border
+[&_select]:border-solid [&_select]:border-[#d8e2ef] [&_select]:rounded-[7px] [&_select]:py-[11px]
+[&_select]:px-3 [&_select]:bg-[#fcfdff] [&_select]:bg-none [&_select]:min-w-0 [&_select]:text-[#1b3558]
+[&_select]:text-[0.875rem] [&_select]:w-full max-[721px]:[&_select]:text-[16px] [&_textarea]:border
+[&_textarea]:border-solid [&_textarea]:border-[#d8e2ef] [&_textarea]:rounded-[7px] [&_textarea]:py-[11px]
+[&_textarea]:px-3 [&_textarea]:bg-[#fcfdff] [&_textarea]:bg-none [&_textarea]:min-w-0
+[&_textarea]:text-[#1b3558] [&_textarea]:text-[0.875rem] [&_textarea]:w-full [&_textarea]:resize-y
+max-[721px]:[&_textarea]:text-[16px] [&_small]:text-[0.75rem] [&_small]:text-[#7b899d] [&_small]:font-normal
+[&_.checkbox-label]:flex-row [&_.checkbox-label]:items-start [&_.checkbox-label]:gap-2.5
+[&_.checkbox-label]:text-[0.75rem] [&_.checkbox-label]:font-normal [&_.checkbox-label]:text-[#66768d]
+[&_.checkbox-label]:leading-[1.6] [&_.facility-choice]:flex [&_.facility-choice]:flex-row
+[&_.facility-choice]:items-center [&_.facility-choice]:gap-[7px] [&_.facility-choice]:border
+[&_.facility-choice]:border-solid [&_.facility-choice]:border-[#e5ecf4] [&_.facility-choice]:rounded-[7px]
+[&_.facility-choice]:min-h-[56px] [&_.facility-choice]:py-[9px] [&_.facility-choice]:px-2
+[&_.facility-choice]:bg-white [&_.facility-choice]:bg-none [&_.facility-choice]:text-[11px]
+[&_.facility-choice]:font-medium [&_.facility-choice]:leading-[1.5] [&_.facility-choice]:cursor-pointer
+max-[721px]:[&_.facility-choice]:gap-1.5 max-[721px]:[&_.facility-choice]:px-[7px]
+[&_.advantage-editor-row_select]:py-2.5 [&_.advantage-editor-row_select]:px-2
+[&_.advantage-editor-row_select]:text-[12px] max-[721px]:[&_.advantage-editor-row_select]:text-[16px]
+[&_.advantage-editor-row_input]:py-2.5 [&_.advantage-editor-row_input]:px-2
+[&_.advantage-editor-row_input]:text-[12px] max-[721px]:[&_.advantage-editor-row_input]:text-[16px]`}
+      >
+        <div
+          className={`form-tabs flex bg-[#f0f5fc] bg-none p-[5px] rounded-[8px] mt-[19px] [&_button]:[flex:1]
+[&_button]:rounded-[6px] [&_button]:p-[11px] [&_button]:font-[650] [&_button]:text-[12px]
+[&_button]:text-[#71819a] [&_button.active]:bg-white [&_button.active]:bg-none [&_button.active]:text-brand
+[&_button.active]:shadow-[0_2px_5px_#15385b10]`}
+        >
+          <button
+            type="button"
+            className={cn(
+              `m-0 [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] cursor-pointer text-inherit border-0
+bg-transparent bg-none disabled:opacity-[0.65] disabled:cursor-wait focus-visible:[outline:3px_solid_#51a6ff]
+focus-visible:[outline-offset:4px]`,
+              purpose === "buy" ? "active" : "",
+            )}
+            onClick={() => setPurpose("buy")}
+          >
+            Sell property
+          </button>
+          <button
+            type="button"
+            className={cn(
+              `m-0 [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] cursor-pointer text-inherit border-0
+bg-transparent bg-none disabled:opacity-[0.65] disabled:cursor-wait focus-visible:[outline:3px_solid_#51a6ff]
+focus-visible:[outline-offset:4px]`,
+              purpose === "rent" ? "active" : "",
+            )}
+            onClick={() => setPurpose("rent")}
+          >
+            Rent property
+          </button>
+        </div>
+        <label>
+          Property / project name
+          <input
+            name="title"
+            required
+            maxLength={100}
+            defaultValue={existing?.title}
+            placeholder="e.g. Spacious family apartment"
+            className={
+              "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+            }
+          />
+        </label>
+        <div
+          className={
+            "form-grid grid [grid-template-columns:1fr_1fr] gap-[17px] max-[360px]:[grid-template-columns:1fr] max-[721px]:gap-3.5 max-[721px]:min-w-0 max-[721px]:[&_label]:text-[0.8125rem]"
+          }
+        >
+          <label>
+            Property type
+            <select
+              name="type"
+              defaultValue={existing?.type || "Apartment"}
+              className={
+                "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+              }
+            >
+              {propertyTypes.map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Posted by
+            <select
+              name="postedBy"
+              defaultValue={existing?.postedBy || "Owner"}
+              className={
+                "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+              }
+            >
+              <option>Owner</option>
+              <option>Dealer</option>
+              <option>Builder</option>
+            </select>
+          </label>
+          <label>
+            City
+            <input
+              name="city"
+              required
+              maxLength={80}
+              defaultValue={existing?.city || ""}
+              placeholder="e.g. Jaipur, Mumbai or Delhi"
+              className={
+                "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+              }
+            />
+          </label>
+          <label>
+            State / Union Territory
+            <input
+              name="state"
+              maxLength={80}
+              defaultValue={existing?.state || ""}
+              placeholder="e.g. Rajasthan or Maharashtra"
+              className={
+                "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+              }
+            />
+          </label>
+          <label>
+            Locality
+            <input
+              name="locality"
+              required
+              maxLength={80}
+              defaultValue={existing?.locality}
+              placeholder="Enter the property neighbourhood"
+              className={
+                "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+              }
+            />
+          </label>
+          <label>
+            {purpose === "rent" ? "Monthly rent (₹)" : "Total price (₹)"}
+            <input
+              type="number"
+              min="1"
+              max="100000000000"
+              name="price"
+              required
+              defaultValue={existing?.price}
+              placeholder="e.g. 7250000"
+              className={
+                "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+              }
+            />
+          </label>
+          <label>
+            Area (sq.ft.)
+            <input
+              type="number"
+              min="1"
+              max="10000000"
+              name="area"
+              required
+              defaultValue={existing?.area}
+              className={
+                "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+              }
+            />
+          </label>
+          <label>
+            Bedrooms
+            <select
+              name="bhk"
+              defaultValue={existing?.bhk ?? 2}
+              className={
+                "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+              }
+            >
+              {[0, 1, 2, 3, 4, 5, 6].map((x) => (
+                <option key={x} value={x}>
+                  {x === 0 ? "Not applicable" : `${x} BHK`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Availability
+            <select
+              name="status"
+              defaultValue={existing?.status || "Ready to move"}
+              className={
+                "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+              }
+            >
+              <option>Ready to move</option>
+              <option>Under construction</option>
+              <option>Ready to build</option>
+            </select>
+          </label>
+        </div>
+        <fieldset className="min-w-0 rounded-xl border border-slate-200 p-4">
+          <legend className="px-1 text-sm font-bold">
+            Property brochure (PDF)
+          </legend>
+          <p className="mb-3 text-sm text-slate-600">
+            Upload the original brochure supplied by the advertiser. Visitors
+            can preview and download it after publication. PDF up to 10 MB.
+          </p>
+          <input
+            type="file"
+            accept="application/pdf,.pdf"
+            disabled={uploading || busy}
+            onChange={uploadBrochure}
+            aria-label="Upload property PDF brochure"
+            className="block w-full rounded-xl border border-dashed border-[#d5b579] bg-[#faf6ee] p-4 text-sm file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-[#10283a] file:px-4 file:py-2 file:text-[#edce9e]"
+          />
+          {uploadTarget === "brochure" && (
+            <p role="status" className="mt-2 text-sm">
+              Uploading PDF...
+            </p>
+          )}
+          {brochureUrl && (
+            <p
+              role="status"
+              className="mt-3 text-xs font-semibold text-emerald-700"
+            >
+              PDF ready: {brochureName}. Save the property to publish its
+              brochure.
+            </p>
+          )}
+          {brochureUrl && (
+            <div className="mt-3 flex flex-wrap items-center gap-4">
+              <a
+                href={brochureUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sm font-semibold underline"
+              >
+                View uploaded PDF
+              </a>
+              <button
+                type="button"
+                disabled={uploading || busy}
+                onClick={() => {
+                  setBrochureUrl("");
+                  setBrochureName("");
+                }}
+                className="text-sm font-semibold text-red-700"
+              >
+                Remove brochure from listing
+              </button>
+            </div>
+          )}
+        </fieldset>
+        <fieldset className="min-w-0 rounded-xl border border-slate-200 p-4">
+          <legend className="px-1 text-sm font-bold text-slate-900">
+            Technical details (optional)
+          </legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label>
+              Society / Project name
+              <input
+                name="society"
+                maxLength={120}
+                defaultValue={existing?.projectDetails?.society || ""}
+                placeholder="Actual society or project name"
+              />
+            </label>
+            <label>
+              Developer / builder name
+              <input
+                name="developer"
+                maxLength={100}
+                defaultValue={existing?.projectDetails?.developer || ""}
+              />
+            </label>
+            <label>
+              Possession month
+              <input
+                type="month"
+                name="possession"
+                placeholder="YYYY-MM"
+                defaultValue={existing?.projectDetails?.possession || ""}
+              />
+            </label>
+            <label>
+              RERA registration number
+              <input
+                name="reraNumber"
+                maxLength={80}
+                defaultValue={existing?.projectDetails?.reraNumber || ""}
+              />
+            </label>
+            <label>
+              Total plots / units
+              <input
+                type="number"
+                name="units"
+                min="1"
+                max="1000000"
+                step="1"
+                defaultValue={existing?.projectDetails?.units ?? ""}
+              />
+            </label>
+          </div>
+        </fieldset>
+        <fieldset className="min-w-0 rounded-lg border border-slate-200 p-4">
+          <legend className="px-1 text-sm font-bold text-slate-900">
+            Public listing contact
+          </legend>
+          <p className="mb-3 text-sm text-slate-600">
+            Add only contact details approved for the public listing. For
+            user-posted properties, the account name is shown automatically.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="sm:col-span-2">
+              Contact name (optional)
+              <input
+                name="publicContactName"
+                maxLength={80}
+                defaultValue={existing?.listingContact?.name || ""}
+              />
+            </label>
+            <label>
+              Public phone (optional)
+              <input
+                type="tel"
+                name="publicPhone"
+                maxLength={30}
+                defaultValue={existing?.listingContact?.phone || ""}
+              />
+            </label>
+            <label>
+              Public email (optional)
+              <input
+                type="email"
+                name="publicEmail"
+                maxLength={254}
+                defaultValue={existing?.listingContact?.email || ""}
+              />
+            </label>
+          </div>
+        </fieldset>
+        <fieldset
+          className={`m-0 property-map-field min-w-0 border border-solid border-[#e0e8f2] rounded-[9px] p-4 [&_legend]:text-[13px]
+[&_legend]:font-semibold [&_legend]:py-0 [&_legend]:px-[5px] [&_>_p]:text-[12px] [&_>_p]:text-[#778a9f]
+[&_>_p]:leading-[1.7] [&_>_.button]:mt-3 [&_>_.button]:mx-0 [&_>_.button]:mb-[15px] [&_.form-grid]:gap-3.5`}
+        >
+          <legend className={"p-0"}>Property map location (optional)</legend>
+          <p className={"m-0 leading-[1.7]"}>
+            Add the property map position to appear in nearby searches. Use your
+            current location only when you are at the property.
+          </p>
+          <button
+            type="button"
+            className={`m-0 [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] cursor-pointer
+disabled:opacity-[0.65] disabled:cursor-wait focus-visible:[outline:3px_solid_#51a6ff]
+focus-visible:[outline-offset:4px] button inline-flex items-center justify-center gap-2.5 border border-solid
+rounded-[9px] font-bold [transition:transform_0.2s,_box-shadow_0.2s] hover:[transform:translateY(-2px)]
+hover:shadow-[0_6px_18px_#075dcb35] button-outline bg-white bg-none text-brand border-[#c7dbf6] shadow-none
+button-small py-[11px] px-4.5 min-h-[42px] text-[13px]`}
+            onClick={locateProperty}
+            disabled={pinLoading}
+          >
+            <Icon name="pin" size={17} />
+            {pinLoading
+              ? "Finding location..."
+              : "Use current property location"}
+          </button>
+          <div
+            className={
+              "form-grid grid [grid-template-columns:1fr_1fr] gap-[17px] max-[360px]:[grid-template-columns:1fr] max-[721px]:gap-3.5 max-[721px]:min-w-0 max-[721px]:[&_label]:text-[0.8125rem]"
+            }
+          >
+            <label>
+              Latitude
+              <input
+                type="number"
+                step="any"
+                min="-90"
+                max="90"
+                name="latitude"
+                value={pinLatitude}
+                onChange={(e) => setPinLatitude(e.target.value)}
+                required={pinLongitude !== ""}
+                className={
+                  "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+                }
+              />
+            </label>
+            <label>
+              Longitude
+              <input
+                type="number"
+                step="any"
+                min="-180"
+                max="180"
+                name="longitude"
+                value={pinLongitude}
+                onChange={(e) => setPinLongitude(e.target.value)}
+                required={pinLatitude !== ""}
+                className={
+                  "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+                }
+              />
+            </label>
+          </div>
+        </fieldset>
+        <label>
+          Cover photo
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={busy || uploading}
+            onChange={(e) => upload(e, "cover")}
+            className={
+              "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+            }
+          />
+          <small>
+            {uploadTarget === "cover"
+              ? "Uploading photo…"
+              : "Upload a JPEG, PNG or WebP image up to 5 MB, or enter an HTTPS photo URL below."}
+          </small>
+        </label>
+        {image.startsWith("/uploads/") ? (
+          <div
+            className={`upload-preview flex items-center gap-[15px] p-3 bg-[#f4f8fe] bg-none rounded-[8px] [&_img]:w-[110px]
+[&_img]:h-[75px] [&_img]:object-cover [&_img]:rounded-[6px] [&_.text-link]:text-[12px]`}
+          >
+            <img
+              src={image}
+              alt="Your property photo"
+              className={"max-w-full block"}
+            />
+            <button
+              type="button"
+              className={`m-0 [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] cursor-pointer border-0
+bg-transparent bg-none disabled:opacity-[0.65] disabled:cursor-wait focus-visible:[outline:3px_solid_#51a6ff]
+focus-visible:[outline-offset:4px] inline-flex items-center gap-[9px] text-[14px] font-bold text-brand
+hover:underline`}
+              onClick={() => setImage("")}
+            >
+              Remove photo
+            </button>
+          </div>
+        ) : (
+          <label>
+            Cover photo URL
+            <input
+              type="url"
+              required
+              value={image}
+              onChange={(e) => setImage(e.target.value)}
+              placeholder="https://example.com/property.jpg"
+              className={
+                "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+              }
+            />
+            <small>Only use photographs you own or are permitted to use.</small>
+          </label>
+        )}
+        <fieldset
+          disabled={busy || uploading}
+          className="min-w-0 space-y-3 rounded-lg border border-line p-4"
+        >
+          <legend className="px-1 text-sm font-semibold">Gallery photos</legend>
+          <label>
+            Add gallery photos ({galleryImages.length}/{maxGalleryPhotos})
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              disabled={galleryImages.length >= maxGalleryPhotos}
+              onChange={(e) => upload(e, "gallery")}
+              className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            />
+            <small role="status">
+              {uploadTarget === "gallery"
+                ? "Uploading gallery photos…"
+                : `Optional. Upload up to ${maxGalleryPhotos} JPEG, PNG or WebP photos, 5 MB each.`}
+            </small>
+          </label>
+          {galleryImages.length > 0 && (
+            <ul className="m-0 grid grid-cols-2 gap-3 p-0 sm:grid-cols-4">
+              {galleryImages.map((url, index) => (
+                <li key={url} className="grid gap-1">
+                  <img
+                    src={url}
+                    alt={`Gallery photo ${index + 1}`}
+                    className="aspect-[4/3] w-full rounded-md object-cover"
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Remove gallery photo ${index + 1}`}
+                    onClick={() =>
+                      setGalleryImages((photos) =>
+                        photos.filter((photo) => photo !== url),
+                      )
+                    }
+                    className="justify-self-start text-xs font-semibold text-brand hover:underline disabled:opacity-60"
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </fieldset>
+        <label>
+          Description
+          <textarea
+            name="description"
+            rows="3"
+            minLength={30}
+            maxLength={3000}
+            required
+            defaultValue={existing?.description}
+            placeholder="Tell buyers about your property, location and features…"
+            className={
+              "m-0 resize-y [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+            }
+          />
+        </label>
+        <PropertyPageEditor value={pageContent} onChange={setPageContent} />
+        <FloorPlanEditor
+          plans={floorPlans}
+          setPlans={setFloorPlans}
+          onUpload={upload}
+          disabled={busy || uploading}
+          uploadTarget={uploadTarget}
+        />
+        <PropertyFeaturesEditor value={features} onChange={setFeatures} />
+        <AmenityPhotosEditor
+          photos={amenityPhotos}
+          setPhotos={setAmenityPhotos}
+          onUpload={upload}
+          disabled={busy || uploading}
+          uploadTarget={uploadTarget}
+        />
+        <label>
+          Amenities{" "}
+          <span className={"muted text-muted text-[13px]"}>
+            (optional, comma separated)
+          </span>
+          <input
+            name="amenities"
+            maxLength={500}
+            defaultValue={existing?.amenities?.join(", ")}
+            placeholder="Parking, lift, garden"
+            className={
+              "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+            }
+          />
+        </label>
+        <label
+          className={"checkbox-label [&_input]:mt-[3px] [&_input]:accent-brand"}
+        >
+          <input
+            type="checkbox"
+            required
+            className={
+              "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
+            }
+          />
+          I am authorised to list this property and confirm these details are
+          accurate.
+        </label>
+        {error && (
+          <p
+            className={
+              "m-0 leading-[1.7] form-error text-[#bd3641] bg-[#fff1f2] bg-none border border-solid border-[#ffdfe2] py-2.5 px-3 rounded-[6px] text-[12px]"
+            }
+            role="alert"
+          >
+            {error}
+          </p>
+        )}
+        <button
+          className={`m-0 [-webkit-tap-highlight-color:transparent] [touch-action:manipulation] cursor-pointer
+disabled:opacity-[0.65] disabled:cursor-wait focus-visible:[outline:3px_solid_#51a6ff]
+focus-visible:[outline-offset:4px] button inline-flex items-center justify-center gap-2.5 bg-transparent
+bg-[linear-gradient(150deg,_#087df4,_#0056cf_70%,_#00469d)] border border-solid border-transparent
+rounded-[9px] text-white text-[14px] font-bold min-h-12 py-[13px] px-[23px] shadow-[0_5px_13px_#075dcb18]
+[transition:transform_0.2s,_box-shadow_0.2s] hover:[transform:translateY(-2px)]
+hover:shadow-[0_6px_18px_#075dcb35]`}
+          disabled={busy || uploading || pinLoading || !image}
+        >
+          {busy ? "Saving…" : existing ? "Save changes" : "Publish property"}
+        </button>
+      </form>
+    </>
+  );
+}

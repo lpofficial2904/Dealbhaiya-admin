@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "DM Sans", Arial, sans-serif;
+  --font-body: "DM Sans", Arial, sans-serif;
+  --font-display: "Manrope", "DM Sans", Arial, sans-serif;
+  --color-brand: #0065e8;
+  --color-navy: #062957;
+  --color-cyan: #4cdbf6;
+  --color-muted: #6b778a;
+  --color-line: #e4ebf4;
+}

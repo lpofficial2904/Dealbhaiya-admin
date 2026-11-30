@@ -1,0 +1,20 @@
+.env
+.env.local
+node_modules/
+
+.next/
+.next-start.lock
+*.log
+
+# Private settings, local runtime files and editor artifacts
+.env*
+!.env.example
+**/.session-secret
+**/.server.lock
+*.log
+*.tmp
+.vscode/
+.npm-cache/
+
+# Local reference screenshot, not an application asset
+app/api/image.png

@@ -1,0 +1,25 @@
+{
+  "name": "dealbhaiya-admin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "next build --webpack",
+    "start": "next start --port 5174",
+    "format": "prettier --write \"app/**/*.js\" \"components/**/*.{js,css}\" \"context/*.js\" \"hooks/*.js\" \"lib/*.js\" \"scripts/*.mjs\" \"styles/*.css\" \"*.mjs\" \"*.js\"",
+    "format:check": "prettier --check \"app/**/*.js\" \"components/**/*.{js,css}\" \"context/*.js\" \"hooks/*.js\" \"lib/*.js\" \"scripts/*.mjs\" \"styles/*.css\" \"*.mjs\" \"*.js\"",
+    "test": "node --test tests/admin.integration.test.mjs"
+  },
+  "dependencies": {
+    "next": "^16.4.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "prettier": "^3.10.1",
+    "tailwindcss": "^4.3.5"
+  }
+}
