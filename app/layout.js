@@ -17,7 +17,7 @@ export default async function AdminLayout({ children }) {
   let site = null;
   try {
     const response = await fetch(
-      `${process.env.API_ORIGIN || "http://127.0.0.1:5000"}/api/site`,
+      `${process.env.API_ORIGIN || "http://127.0.0.1:5003"}/api/site`,
       { cache: "no-store", signal: AbortSignal.timeout(10000) },
     );
     if (response.ok) site = (await response.json()).site;

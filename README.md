@@ -22,7 +22,7 @@ From admin:
     npm.cmd install
     npm.cmd run dev
 
-Open http://localhost:5174. The root redirects to /admin. The Express API must run separately in backend, normally on port 5000. The public frontend does not need to be running to manage content.
+Open http://localhost:5174. The root redirects to /admin. The Express API must run separately in backend, normally on port 5003. The public frontend does not need to be running to manage content.
 
     npm.cmd run build
     npm.cmd start
