@@ -81,7 +81,7 @@ before(
       adminEnv,
       "ADMIN_USERNAME=independent-admin\nADMIN_PASSWORD=IndependentTest123!\n",
     );
-    start(["server.js"], backendRoot, {
+    start(["tests/serve.cjs"], backendRoot, {
       PORT: String(apiPort),
       DATA_DIR: storage,
       MONGODB_URI: "",
@@ -185,6 +185,16 @@ test("admin property and CMS APIs work without the public frontend process", asy
     authenticated: true,
     body: {
       title: "Independent Jaipur Home",
+      moreDetails: {
+        about: "Detailed admin-managed property description.",
+        overview: [{ label: "Floors", value: "2" }],
+        specifications: [
+          {
+            title: "Kitchen",
+            details: "Stone countertop as supplied by the advertiser.",
+          },
+        ],
+      },
       listingContact: {
         name: "Jaipur Sales Office",
         phone: "+91 90000 00001",
@@ -212,10 +222,15 @@ test("admin property and CMS APIs work without the public frontend process", asy
   assert.equal(created.status, 201);
   const property = (await created.json()).property;
   assert.equal(property.listingContact.whatsapp, "+91 90000 00002");
+  assert.equal(property.moreDetails.overview[0].label, "Floors");
   const publicProperty = await (
     await request(`/api/properties/${property.id}`)
   ).json();
   assert.equal(publicProperty.property.listedBy.phone, "+91 90000 00001");
+  assert.equal(
+    publicProperty.property.moreDetails.specifications[0].title,
+    "Kitchen",
+  );
   assert.equal(publicProperty.property.listedBy.whatsapp, "+91 90000 00002");
   const content = await (
     await request("/api/admin/site", { authenticated: true })
@@ -282,6 +297,188 @@ test("admin assets, own styles and uploaded images are served by the admin app",
     Buffer.from(await (await request(url)).arrayBuffer()),
     photo,
   );
+});
+
+test("complete admin listing saves media and optional details, edits, visibility and removal", async () => {
+  async function upload(route, bytes, type = "application/octet-stream") {
+    const response = await fetch(origin + route, {
+      method: "POST",
+      headers: { Cookie: cookie, Origin: origin, "Content-Type": type },
+      body: bytes,
+    });
+    assert.equal(response.status, 201, await response.clone().text());
+    return (await response.json()).url;
+  }
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jI0kAAAAASUVORK5CYII=",
+    "base64",
+  );
+  // Exercise the full gallery capacity, including the old 30-photo rate limit.
+  const photos = [];
+  for (let i = 0; i < 33; i++)
+    photos.push(await upload("/api/admin/uploads", png));
+  const brochureUrl = await upload(
+    "/api/admin/brochures",
+    Buffer.from("%PDF-1.4\nTest property brochure\n%%EOF\n"),
+    "application/pdf",
+  );
+  const videoUrl = await upload(
+    "/api/admin/videos",
+    Buffer.from("0000ftypisom0000000000000000"),
+  );
+  const values = {
+    title: "Complete Admin Resort",
+    type: "Villa",
+    purpose: "buy",
+    price: "16000000",
+    area: "9.5",
+    areaUnit: "bigha",
+    bhk: "0",
+    city: "Jaisalmer",
+    state: "Rajasthan",
+    locality: "Sam",
+    description:
+      "A complete resort listing supplied by an authorised administrator.",
+    status: "Ready to move",
+    postedBy: "Dealer",
+    image: photos[0],
+    galleryImages: photos.slice(1),
+    brochureUrl,
+    videoUrl,
+    bathrooms: "20",
+    balconies: "0",
+    parking: "10",
+    furnishing: "Furnished",
+    transactionType: "Resale",
+    latitude: "26.86",
+    longitude: "70.64",
+    amenities: ["Parking", "Garden"],
+    topFacilities: ["Swimming Pool", "Private courtyard"],
+    locationAdvantages: [
+      { category: "Hospital", name: "Nearby Hospital", distanceKm: "1.25" },
+    ],
+    listingContact: {
+      name: "Resort Sales",
+      phone: "9828325258",
+      whatsapp: "9828325258",
+      email: "sales@example.com",
+    },
+    projectDetails: {
+      society: "Desert Resort",
+      developer: "Resort Company",
+      possession: "2026-12",
+      units: "25",
+      reraNumber: "TEST-123",
+    },
+    floorPlans: [
+      {
+        name: "Tent",
+        area: "300.5",
+        price: "1000000",
+        maxPrice: "1200000",
+        dimensions: "15 × 20 ft",
+        image: photos[1],
+      },
+    ],
+    amenityPhotos: [{ name: "Courtyard", image: photos[2] }],
+    moreDetails: {
+      about: "Complete resort details.",
+      overview: [{ label: "Tents", value: "25" }],
+      specifications: [{ title: "Bathrooms", details: "Attached bathrooms." }],
+    },
+    pageContent: {
+      highlights: ["Desert setting"],
+      additionalDetails: [{ label: "Access", value: "Road" }],
+      milestones: [{ label: "Available", value: "Now" }],
+      visibility: { calculator: false, facilities: true },
+      developer: { name: "Resort Company", verified: false },
+      approvalStatus: "Provided",
+      approvedBy: "Sales office",
+    },
+  };
+  const created = await request("/api/admin/properties", {
+    method: "POST",
+    authenticated: true,
+    body: values,
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+  const { property } = await created.json();
+  let saved = (await (await request(`/api/properties/${property.id}`)).json())
+    .property;
+  assert.equal(saved.area, 9.5);
+  assert.equal(saved.areaUnit, "bigha");
+  assert.equal(saved.bathrooms, 20);
+  assert.equal(saved.balconies, 0);
+  assert.equal(saved.parking, 10);
+  assert.equal(saved.furnishing, "Furnished");
+  assert.equal(saved.transactionType, "Resale");
+  assert.equal(saved.galleryImages.length, 32);
+  assert.equal(saved.videoUrl, videoUrl);
+  assert.equal(saved.brochureUrl, brochureUrl);
+  assert.equal(saved.floorPlans[0].maxPrice, 1200000);
+  assert.equal(saved.amenityPhotos[0].name, "Courtyard");
+  assert.equal(saved.coordinates.latitude, 26.86);
+  assert.equal(saved.projectDetails.units, 25);
+  assert.equal(saved.locationAdvantages[0].distanceKm, 1.25);
+  assert.equal(saved.pageContent.visibility.calculator, false);
+  assert.equal(saved.moreDetails.overview[0].value, "25");
+  assert.equal(
+    (await request(`/api/properties/${property.id}/brochure`)).status,
+    200,
+  );
+  assert.equal((await request(videoUrl)).status, 200);
+  const edited = await request(`/api/admin/properties/${property.id}`, {
+    method: "PUT",
+    authenticated: true,
+    body: {
+      ...values,
+      purpose: "rent",
+      price: "50000",
+      videoUrl: "",
+      brochureUrl: "",
+      galleryImages: [],
+      floorPlans: [],
+      amenityPhotos: [],
+      moreDetails: {},
+      bathrooms: "",
+      latitude: "",
+      longitude: "",
+    },
+  });
+  assert.equal(edited.status, 200, await edited.clone().text());
+  saved = (await (await request(`/api/properties/${property.id}`)).json())
+    .property;
+  assert.equal(saved.purpose, "rent");
+  assert.equal(saved.videoUrl, "");
+  assert.equal(saved.brochureUrl, "");
+  assert.equal(saved.bathrooms, null);
+  assert.equal(saved.coordinates, null);
+  assert.deepEqual(saved.galleryImages, []);
+  assert.deepEqual(saved.floorPlans, []);
+  assert.deepEqual(saved.amenityPhotos, []);
+  for (const publicationStatus of ["draft", "published", "archived"]) {
+    const response = await request(`/api/admin/properties/${property.id}`, {
+      method: "PATCH",
+      authenticated: true,
+      body: { publicationStatus, isFeatured: true },
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).property.isFeatured, true);
+    assert.equal(
+      (await request(`/api/properties/${property.id}`)).status,
+      publicationStatus === "published" ? 200 : 404,
+    );
+  }
+  assert.equal(
+    (
+      await request(`/api/admin/properties/${property.id}`, {
+        method: "DELETE",
+        authenticated: true,
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await request(`/api/properties/${property.id}`)).status, 404);
 });
 
 test("admin development command reuses only its own running application", async () => {

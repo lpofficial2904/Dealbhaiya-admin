@@ -19,7 +19,7 @@ max-[761px]:[&_h2]:text-[19px] [&_>_p]:text-[13px] [&_>_p]:text-[#7b90a6] [&_>_p
             "m-0 font-display tracking-[-0.045em] text-[30px] leading-[1.3] font-extrabold max-[721px]:text-[25px] [&_span]:text-brand"
           }
         >
-          Image library
+          Media library
         </h2>
         <p className={"m-0 leading-[1.7]"}>
           Upload photos for properties, banners, your logo and locality cards.
@@ -54,12 +54,21 @@ max-[761px]:[&_.text-link]:text-[10px] [&_.delete-button]:text-[11px]
 max-[761px]:[&_.delete-button]:text-[10px]`}
             key={item.name}
           >
-            <img
-              src={item.url}
-              alt="Uploaded website asset"
-              loading="lazy"
-              className={"max-w-full block"}
-            />
+            {item.url.endsWith(".mp4") ? (
+              <video
+                src={item.url}
+                controls
+                preload="metadata"
+                className="max-w-full"
+              />
+            ) : (
+              <img
+                src={item.url}
+                alt="Uploaded website asset"
+                loading="lazy"
+                className={"max-w-full block"}
+              />
+            )}
             <small>{Math.ceil(item.size / 1024)} KB</small>
             <input
               aria-label="Image URL"

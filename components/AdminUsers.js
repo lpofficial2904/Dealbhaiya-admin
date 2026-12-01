@@ -1,12 +1,48 @@
 import { useState } from "react";
+import AdminUserActivity, { accountLabels } from "./AdminUserActivity";
 
-export default function AdminUsers({ users, currentUser, run, busy }) {
+export default function AdminUsers({
+  users,
+  properties,
+  enquiries,
+  currentUser,
+  run,
+  busy,
+  onChanged,
+}) {
   const [search, setSearch] = useState("");
-  const filtered = users.filter((user) =>
-    (user.name + " " + user.email).toLowerCase().includes(search.toLowerCase()),
+  const [accountType, setAccountType] = useState("all");
+  const [selectedId, setSelectedId] = useState(null);
+  const selected = users.find((user) => user.id === selectedId);
+  const filtered = users.filter(
+    (user) =>
+      (accountType === "all" ||
+        (accountType === "unselected"
+          ? !user.accountType
+          : user.accountType === accountType)) &&
+      (user.name + " " + user.email + " " + user.id)
+        .toLowerCase()
+        .includes(search.toLowerCase()),
   );
   return (
     <>
+      <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {[
+          ["All accounts", users.length],
+          ...Object.entries(accountLabels).map(([key, label]) => [
+            label,
+            users.filter((user) => user.accountType === key).length,
+          ]),
+        ].map(([label, count]) => (
+          <div
+            key={label}
+            className="rounded-xl border border-[#e0eaf4] bg-white p-4"
+          >
+            <span className="text-sm text-[#69829c]">{label}</span>
+            <strong className="mt-1 block text-2xl">{count}</strong>
+          </div>
+        ))}
+      </div>
       <div
         className={`admin-toolbar flex items-center gap-3 mt-0 mx-0 mb-5 flex-wrap max-[761px]:gap-2.5 [&_>_input]:[flex:1]
 [&_>_input]:min-w-[180px] max-[761px]:[&_>_input]:min-w-0 max-[761px]:[&_>_input]:basis-full [&_input]:border
@@ -26,6 +62,19 @@ max-[761px]:[&_input]:text-[16px] [&_select]:border [&_select]:border-solid [&_s
             "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
           }
         />
+        <select
+          value={accountType}
+          onChange={(event) => setAccountType(event.target.value)}
+          aria-label="Filter by account type"
+        >
+          <option value="all">All account types</option>
+          {Object.entries(accountLabels).map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+          <option value="unselected">Account type not selected</option>
+        </select>
       </div>
       <p
         className={
@@ -55,10 +104,16 @@ max-[761px]:[&_td]:py-3.5 max-[761px]:[&_td]:px-[13px] [&_td_>_strong]:text-[13p
           <thead>
             <tr>
               <th>User</th>
+              <th>Account type</th>
               <th>Role</th>
               <th>Status</th>
               <th>Listings</th>
+              <th>Queries sent</th>
+              <th>Queries received</th>
+              <th>Leads</th>
+              <th>Visits received</th>
               <th>Joined</th>
+              <th>Activity</th>
             </tr>
           </thead>
           <tbody>
@@ -70,6 +125,10 @@ max-[761px]:[&_td]:py-3.5 max-[761px]:[&_td]:px-[13px] [&_td_>_strong]:text-[13p
                     {user.id === currentUser.id ? " (you)" : ""}
                   </strong>
                   <small>{user.email}</small>
+                </td>
+                <td>
+                  {accountLabels[user.accountType] ||
+                    (user.role === "admin" ? "Administrator" : "Not selected")}
                 </td>
                 <td>
                   <select
@@ -118,7 +177,26 @@ max-[761px]:[&_td]:py-3.5 max-[761px]:[&_td]:px-[13px] [&_td_>_strong]:text-[13p
                   </select>
                 </td>
                 <td>{user.propertyCount}</td>
+                <td>{user.enquiriesSent ?? 0}</td>
+                <td>{user.enquiriesReceived ?? 0}</td>
+                <td>
+                  {user.leadCount ?? 0}
+                  <small>{user.newLeadCount ?? 0} new</small>
+                </td>
+                <td>{user.visitsReceived ?? 0}</td>
                 <td>{new Date(user.createdAt).toLocaleDateString("en-IN")}</td>
+                <td>
+                  <button
+                    type="button"
+                    aria-expanded={selectedId === user.id}
+                    onClick={() =>
+                      setSelectedId(selectedId === user.id ? null : user.id)
+                    }
+                    className="cursor-pointer whitespace-nowrap rounded-lg border border-[#c7dbf6] px-3 py-2 font-semibold text-brand"
+                  >
+                    {selectedId === user.id ? "Hide details" : "View details"}
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -133,6 +211,19 @@ max-[761px]:[&_td]:py-3.5 max-[761px]:[&_td]:px-[13px] [&_td_>_strong]:text-[13p
           </p>
         )}
       </div>
+      {selected && (
+        <AdminUserActivity
+          key={selected.id}
+          user={selected}
+          users={users}
+          properties={properties}
+          enquiries={enquiries}
+          run={run}
+          busy={busy}
+          onChanged={onChanged}
+          onClose={() => setSelectedId(null)}
+        />
+      )}
     </>
   );
 }

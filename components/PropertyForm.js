@@ -1,5 +1,6 @@
 import { cn } from "../lib/cn";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import MoreDetailsEditor from "./MoreDetailsEditor";
 import { api } from "../lib/api";
 import { getDevicePosition } from "../lib/location";
 import Icon from "./Icon";
@@ -9,11 +10,13 @@ import PropertyFeaturesEditor from "./PropertyFeaturesEditor";
 import useAdmin from "../hooks/useAdmin";
 import PropertyPageEditor from "./PropertyPageEditor";
 
-const maxGalleryPhotos = 8;
+const maxGalleryPhotos = 32;
 
 export default function PropertyForm({ onSuccess, existing }) {
+  const errorRef = useRef(null);
   const { site } = useAdmin();
   const [pageContent, setPageContent] = useState(existing?.pageContent || {});
+  const [moreDetails, setMoreDetails] = useState(existing?.moreDetails || {});
   const propertyTypes = [
     ...new Set([
       ...site.catalogs.propertyTypes,
@@ -58,6 +61,39 @@ export default function PropertyForm({ onSuccess, existing }) {
     [amenityPhotos, setAmenityPhotos] = useState(existing?.amenityPhotos || []),
     [uploadTarget, setUploadTarget] = useState(null);
   const [brochureUrl, setBrochureUrl] = useState(existing?.brochureUrl || "");
+  const [videoUrl, setVideoUrl] = useState(existing?.videoUrl || "");
+  useEffect(() => {
+    if (error) {
+      errorRef.current?.scrollIntoView({
+        block: "nearest",
+        behavior: "smooth",
+      });
+      errorRef.current?.focus();
+    }
+  }, [error]);
+  async function uploadVideo(event) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file || busy || uploading) return;
+    if (!/\.mp4$/i.test(file.name) || file.size > 10 * 1024 * 1024) {
+      setError("Choose an MP4 property video up to 10 MB.");
+      return;
+    }
+    setUploadTarget("video");
+    setError("");
+    try {
+      const { url } = await api("/admin/videos", {
+        method: "POST",
+        body: file,
+        headers: { "Content-Type": "application/octet-stream" },
+      });
+      setVideoUrl(url);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUploadTarget(null);
+    }
+  }
   const [brochureName, setBrochureName] = useState(
     existing?.brochureUrl ? "Saved property brochure.pdf" : "",
   );
@@ -95,64 +131,66 @@ export default function PropertyForm({ onSuccess, existing }) {
     if (busy || uploading || pinLoading) return;
     setError("");
     setBusy(true);
-    const {
-      publicContactName,
-      publicPhone,
-      publicWhatsApp,
-      publicEmail,
-      developer,
-      possession,
-      reraNumber,
-      society,
-      units,
-      ...values
-    } = Object.fromEntries(new FormData(e.currentTarget));
-    values.projectDetails = {
-      developer,
-      possession,
-      reraNumber,
-      units,
-      society,
-    };
-    values.listingContact = {
-      name: publicContactName,
-      phone: publicPhone,
-      whatsapp: publicWhatsApp,
-      email: publicEmail,
-    };
-    values.purpose = purpose;
-    values.pageContent = {
-      ...pageContent,
-      highlights: pageContent.highlights
-        ?.map((item) => item.trim())
-        .filter(Boolean),
-    };
-    values.brochureUrl = brochureUrl;
-    values.image = image;
-    values.galleryImages = galleryImages;
-    values.amenityPhotos = amenityPhotos.map(({ name, image }) => ({
-      name: name.trim(),
-      image: image.trim(),
-    }));
-    values.floorPlans = floorPlans.map((plan) => ({
-      name: plan.name.trim(),
-      image: plan.image?.trim() || "",
-      area: plan.area === "" || plan.area == null ? null : Number(plan.area),
-      price:
-        plan.price === "" || plan.price == null ? null : Number(plan.price),
-      maxPrice: plan.maxPrice,
-      dimensions: plan.dimensions,
-    }));
-    values.topFacilities = features.topFacilities;
-    values.locationAdvantages = features.locationAdvantages.map((item) => ({
-      ...item,
-      distanceKm: Number(item.distanceKm),
-    }));
-    values.amenities = values.amenities
-      .split(",")
-      .map((x) => x.trim())
-      .filter(Boolean);
     try {
+      const {
+        publicContactName,
+        publicPhone,
+        publicWhatsApp,
+        publicEmail,
+        developer,
+        possession,
+        reraNumber,
+        society,
+        units,
+        ...values
+      } = Object.fromEntries(new FormData(e.currentTarget));
+      values.projectDetails = {
+        developer,
+        possession,
+        reraNumber,
+        units,
+        society,
+      };
+      values.listingContact = {
+        name: publicContactName,
+        phone: publicPhone,
+        whatsapp: publicWhatsApp,
+        email: publicEmail,
+      };
+      values.purpose = purpose;
+      values.moreDetails = moreDetails;
+      values.pageContent = {
+        ...pageContent,
+        highlights: pageContent.highlights
+          ?.map((item) => item.trim())
+          .filter(Boolean),
+      };
+      values.brochureUrl = brochureUrl;
+      values.videoUrl = videoUrl;
+      values.image = image;
+      values.galleryImages = galleryImages;
+      values.amenityPhotos = amenityPhotos.map(({ name, image }) => ({
+        name: name.trim(),
+        image: image.trim(),
+      }));
+      values.floorPlans = floorPlans.map((plan) => ({
+        name: plan.name.trim(),
+        image: plan.image?.trim() || "",
+        area: plan.area === "" || plan.area == null ? null : Number(plan.area),
+        price:
+          plan.price === "" || plan.price == null ? null : Number(plan.price),
+        maxPrice: plan.maxPrice,
+        dimensions: plan.dimensions,
+      }));
+      values.topFacilities = features.topFacilities;
+      values.locationAdvantages = features.locationAdvantages.map((item) => ({
+        ...item,
+        distanceKm: item.distanceKm,
+      }));
+      values.amenities = values.amenities
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
       const { property } = await api(
         existing ? `/admin/properties/${existing.id}` : "/admin/properties",
         { method: existing ? "PUT" : "POST", body: JSON.stringify(values) },
@@ -310,7 +348,7 @@ focus-visible:[outline-offset:4px]`,
             Property type
             <select
               name="type"
-              defaultValue={existing?.type || "Apartment"}
+              defaultValue={existing?.type || propertyTypes[0]}
               className={
                 "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
               }
@@ -388,18 +426,26 @@ focus-visible:[outline-offset:4px]`,
             />
           </label>
           <label>
-            Area (sq.ft.)
+            Area
             <input
               type="number"
-              min="1"
               max="10000000"
               name="area"
+              min="0.01"
+              step="any"
               required
               defaultValue={existing?.area}
               className={
                 "m-0 [-webkit-tap-highlight-color:transparent] focus-visible:[outline:3px_solid_#51a6ff] focus-visible:[outline-offset:4px]"
               }
             />
+          </label>
+          <label>
+            Area unit
+            <select name="areaUnit" defaultValue={existing?.areaUnit || "sqft"}>
+              <option value="sqft">Square feet</option>
+              <option value="bigha">Bigha</option>
+            </select>
           </label>
           <label>
             Bedrooms
@@ -432,6 +478,40 @@ focus-visible:[outline-offset:4px]`,
             </select>
           </label>
         </div>
+        <fieldset
+          disabled={busy || uploading}
+          className="min-w-0 space-y-3 rounded-xl border border-slate-200 p-4"
+        >
+          <legend className="px-1 text-sm font-bold">
+            Property video (optional)
+          </legend>
+          <label>
+            Upload MP4 video
+            <input type="file" accept="video/mp4,.mp4" onChange={uploadVideo} />
+            <small role="status">
+              {uploadTarget === "video"
+                ? "Uploading video…"
+                : "Choose an MP4 up to 10 MB. Save the property after uploading."}
+            </small>
+          </label>
+          {videoUrl && (
+            <>
+              <video
+                src={videoUrl}
+                controls
+                preload="metadata"
+                className="max-h-56 w-full rounded-lg"
+              />
+              <button
+                type="button"
+                onClick={() => setVideoUrl("")}
+                className="text-sm font-semibold text-red-700"
+              >
+                Remove video from listing
+              </button>
+            </>
+          )}
+        </fieldset>
         <fieldset className="min-w-0 rounded-xl border border-slate-200 p-4">
           <legend className="px-1 text-sm font-bold">
             Property brochure (PDF)
@@ -491,6 +571,47 @@ focus-visible:[outline-offset:4px]`,
             Technical details (optional)
           </legend>
           <div className="grid gap-3 sm:grid-cols-2">
+            {[
+              ["bathrooms", "Bathrooms"],
+              ["balconies", "Balconies"],
+              ["parking", "Parking spaces"],
+            ].map(([name, label]) => (
+              <label key={name}>
+                {label}
+                <input
+                  type="number"
+                  name={name}
+                  min="0"
+                  max="20"
+                  step="1"
+                  defaultValue={existing?.[name] ?? ""}
+                  placeholder="Optional"
+                />
+              </label>
+            ))}
+            <label>
+              Furnishing
+              <select
+                name="furnishing"
+                defaultValue={existing?.furnishing || ""}
+              >
+                <option value="">Not specified</option>
+                {["Unfurnished", "Semi-furnished", "Furnished"].map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Transaction type
+              <select
+                name="transactionType"
+                defaultValue={existing?.transactionType || ""}
+              >
+                <option value="">Not specified</option>
+                <option>New booking</option>
+                <option>Resale</option>
+              </select>
+            </label>
             <label>
               Society / Project name
               <input
@@ -740,6 +861,13 @@ hover:underline`}
                   />
                   <button
                     type="button"
+                    onClick={() => setImage(url)}
+                    className="justify-self-start text-xs font-semibold text-brand hover:underline"
+                  >
+                    {image === url ? "Cover photo" : "Use as cover"}
+                  </button>
+                  <button
+                    type="button"
                     aria-label={`Remove gallery photo ${index + 1}`}
                     onClick={() =>
                       setGalleryImages((photos) =>
@@ -770,6 +898,11 @@ hover:underline`}
             }
           />
         </label>
+        <MoreDetailsEditor
+          value={moreDetails}
+          onChange={setMoreDetails}
+          disabled={busy || uploading}
+        />
         <PropertyPageEditor value={pageContent} onChange={setPageContent} />
         <FloorPlanEditor
           plans={floorPlans}
@@ -820,6 +953,8 @@ hover:underline`}
               "m-0 leading-[1.7] form-error text-[#bd3641] bg-[#fff1f2] bg-none border border-solid border-[#ffdfe2] py-2.5 px-3 rounded-[6px] text-[12px]"
             }
             role="alert"
+            ref={errorRef}
+            tabIndex={-1}
           >
             {error}
           </p>
@@ -832,7 +967,7 @@ bg-[linear-gradient(150deg,_#087df4,_#0056cf_70%,_#00469d)] border border-solid 
 rounded-[9px] text-white text-[14px] font-bold min-h-12 py-[13px] px-[23px] shadow-[0_5px_13px_#075dcb18]
 [transition:transform_0.2s,_box-shadow_0.2s] hover:[transform:translateY(-2px)]
 hover:shadow-[0_6px_18px_#075dcb35]`}
-          disabled={busy || uploading || pinLoading || !image}
+          disabled={busy || uploading || pinLoading}
         >
           {busy ? "Saving…" : existing ? "Save changes" : "Publish property"}
         </button>

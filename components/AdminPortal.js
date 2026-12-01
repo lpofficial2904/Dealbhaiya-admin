@@ -334,11 +334,7 @@ hover:shadow-[0_6px_18px_#075dcb35]`}
         ) : (
           <>
             {active === "overview" && (
-              <AdminOverview
-                stats={data.stats}
-                activity={data.activity}
-                storage={data.storage}
-              />
+              <AdminOverview stats={data.stats} activity={data.activity} />
             )}
             {active === "properties" && (
               <AdminListings
@@ -351,6 +347,9 @@ hover:shadow-[0_6px_18px_#075dcb35]`}
             {active === "users" && (
               <AdminUsers
                 users={data.users}
+                properties={data.properties}
+                enquiries={data.enquiries}
+                onChanged={changed}
                 currentUser={app.user}
                 run={run}
                 busy={busy}

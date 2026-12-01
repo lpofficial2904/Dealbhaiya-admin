@@ -1,4 +1,4 @@
-export default function AdminOverview({ stats, activity, storage }) {
+export default function AdminOverview({ stats, activity }) {
   const cards = [
     ["Properties", stats.properties],
     ["Published", stats.published],
@@ -9,23 +9,6 @@ export default function AdminOverview({ stats, activity, storage }) {
   ];
   return (
     <>
-      {storage && (
-        <div
-          role="status"
-          className={`mb-5 rounded-xl border px-4 py-3 text-sm ${storage === "mongodb" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-900"}`}
-        >
-          <strong>
-            {storage === "mongodb"
-              ? "MongoDB connected"
-              : "Local storage is active"}
-          </strong>
-          <p className="mt-1 text-xs">
-            {storage === "mongodb"
-              ? "Property and website changes are saved to MongoDB before success is confirmed."
-              : "Changes are being saved on this computer, not to MongoDB Atlas. Start the backend in Atlas mode to save online."}
-          </p>
-        </div>
-      )}
       <div
         className={`admin-stat-grid grid [grid-template-columns:repeat(3,_minmax(0,_1fr))] gap-[17px] mb-[26px]
 max-[761px]:[grid-template-columns:repeat(2,_minmax(0,_1fr))] max-[1101px]:gap-3 [&_article]:bg-white

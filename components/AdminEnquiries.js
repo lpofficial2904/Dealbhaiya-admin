@@ -105,6 +105,13 @@ max-[761px]:[&_.button]:min-h-[35px]`}
               <p className={"m-0 leading-[1.7] admin-lead-message"}>
                 {item.message}
               </p>
+              {item.senderLabel && (
+                <p className="mb-4 text-sm text-[#4d6f8c]">
+                  From: {item.senderLabel}
+                  <br />
+                  Listed by: {item.ownerLabel}
+                </p>
+              )}
               {item.kind === "visit" && (
                 <p className="mb-4 rounded-lg bg-blue-50 p-3 text-sm font-semibold text-[#244d6d]">
                   Site visit: {item.visitDate} · {item.visitSlot} IST

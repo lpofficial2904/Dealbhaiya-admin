@@ -31,6 +31,7 @@ export async function proxy(request) {
       duplex: "half",
       redirect: "manual",
       cache: "no-store",
+      signal: request.signal,
     });
     const responseHeaders = new Headers(upstream.headers);
     // fetch decodes compressed bodies; do not forward their original length/encoding.
